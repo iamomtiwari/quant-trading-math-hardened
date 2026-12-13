@@ -17,7 +17,6 @@ import json
 import math
 import re
 import sys
-import traceback
 from typing import Any, Callable
 
 import numpy as np
@@ -175,6 +174,11 @@ def to_jsonable(value: Any) -> Any:
     return value
 
 
+def _error(message: str, code: int) -> dict:
+    """Build a JSON-RPC error without exposing implementation details."""
+    return {"jsonrpc": "2.0", "id": None, "error": {"code": code, "message": message}}
+
+
 def call_tool(tools: dict, name: str, arguments: dict | None) -> dict:
     entry = tools.get(name)
     if entry is None:
@@ -245,12 +249,21 @@ def serve(stdin=None, stdout=None) -> None:
             msg = json.loads(line)
         except json.JSONDecodeError:
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        except (TypeError, ValueError):
+            reply = _error("Invalid JSON", -32700)
         else:
-            try:
-                reply = handle(tools, msg)
-            except Exception:
+            if not isinstance(msg, dict):
+                reply = _error("Request must be a JSON object", -32600)
+            elif msg.get("jsonrpc") != "2.0":
                 reply = {"jsonrpc": "2.0", "id": msg.get("id"),
-                         "error": {"code": -32603, "message": traceback.format_exc(limit=2)}}
+                         "error": {"code": -32600, "message": "jsonrpc must be '2.0'"}}
+            else:
+                try:
+                    reply = handle(tools, msg)
+                except Exception:
+                    # Never send a traceback over an untrusted stdio protocol.
+                    reply = {"jsonrpc": "2.0", "id": msg.get("id"),
+                             "error": {"code": -32603, "message": "Internal server error"}}
         if reply is not None:
             stdout.write(json.dumps(reply) + "\n")
             stdout.flush()

@@ -102,6 +102,30 @@ def test_cli_on_csv(tmp_path):
     assert out.returncode == 2
 
 
+def test_cli_rejects_malformed_csv_and_one_price(tmp_path):
+    malformed = tmp_path / "malformed.csv"
+    malformed.write_text("date,ret\n2024-01-01,not-a-number\n")
+    out = subprocess.run([sys.executable, "-m", "qtmath.check", str(malformed)],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 2
+    assert "qtmath-check:" in out.stderr
+
+    one_price = tmp_path / "one-price.csv"
+    one_price.write_text("100\n")
+    out = subprocess.run([sys.executable, "-m", "qtmath.check", str(one_price), "--prices"],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 2
+
+
+def test_strategy_rejects_non_finite_configuration():
+    r = _drift(100)
+    for kwargs in ({"periods_per_year": float("nan")},
+                   {"risk_free": float("inf")},
+                   {"trials_sharpe_std": 0.0}):
+        with pytest.raises(ValueError):
+            check_strategy(r, **kwargs)
+
+
 def test_mcp_tool_returns_verdict():
     tools = mcp_server.build_tools()
     assert "check_strategy" in tools and "main" not in tools

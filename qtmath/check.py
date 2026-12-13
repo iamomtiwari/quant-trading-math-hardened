@@ -132,12 +132,18 @@ def check_strategy(returns: Sequence[float], periods_per_year: float = 252,
         raise ValueError("returns contain NaN or inf")
     if np.any(r <= -1.0):
         raise ValueError("a return of -100% or worse breaks the equity curve")
-    if periods_per_year <= 0:
+    if not np.isfinite(periods_per_year) or periods_per_year <= 0:
         raise ValueError("periods_per_year must be positive")
-    if int(n_trials) != n_trials or n_trials < 1:
+    if not np.isfinite(n_trials) or int(n_trials) != n_trials or n_trials < 1:
         raise ValueError("n_trials must be an integer >= 1")
     if not 0.0 < confidence < 1.0:
         raise ValueError("confidence must be in (0, 1)")
+    if not np.isfinite(risk_free):
+        raise ValueError("risk_free must be finite")
+    if trials_sharpe_std is not None and (
+        not np.isfinite(trials_sharpe_std) or trials_sharpe_std <= 0
+    ):
+        raise ValueError("trials_sharpe_std must be positive and finite")
     n_trials = int(n_trials)
     ppy = float(periods_per_year)
     n = int(r.size)
@@ -283,6 +289,8 @@ def _read_series(path: str, column: Optional[str], prices: bool) -> np.ndarray:
             raise ValueError(f"column {column!r} not found")
     elif header and len(header) > 1:
         # take the last column that parses as numbers (usually the value, after a date column)
+        if not rows:
+            raise ValueError("CSV contains no data rows")
         for j in range(len(header) - 1, -1, -1):
             try:
                 float(rows[0][j])
@@ -290,11 +298,20 @@ def _read_series(path: str, column: Optional[str], prices: bool) -> np.ndarray:
                 break
             except (ValueError, IndexError):
                 continue
-    vals = np.array([float(r[idx]) for r in rows], dtype=float)
+    if not rows or idx < 0:
+        raise ValueError("CSV contains no data rows")
+    try:
+        vals = np.array([float(r[idx]) for r in rows], dtype=float)
+    except (IndexError, ValueError) as exc:
+        raise ValueError(f"column {idx} contains a non-numeric or missing value") from exc
+    if vals.size == 0 or not np.all(np.isfinite(vals)):
+        raise ValueError("CSV contains NaN or infinite values")
     if prices:
         if np.any(vals <= 0):
             raise ValueError("prices must be positive")
         vals = vals[1:] / vals[:-1] - 1.0
+        if vals.size == 0:
+            raise ValueError("prices CSV needs at least two rows")
     return vals
 
 

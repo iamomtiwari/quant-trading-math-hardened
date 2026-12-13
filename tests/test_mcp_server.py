@@ -74,3 +74,17 @@ def test_arrays_come_back_as_lists():
     res = mcp_server.call_tool(tools, "log_returns", {"prices": [100, 110, 99]})
     assert not res["isError"]
     assert len(json.loads(res["content"][0]["text"])) == 2
+
+
+def test_malformed_json_rpc_requests_do_not_crash_server():
+    out = _session(INIT, READY)
+    proc = subprocess.run(
+        [sys.executable, "-m", "qtmath.mcp_server"],
+        input='[]\n{"jsonrpc":"1.0","id":2,"method":"ping"}\n',
+        capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    replies = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert replies[0]["error"]["code"] == -32600
+    assert replies[1]["error"]["code"] == -32600
+    assert "Traceback" not in proc.stdout
